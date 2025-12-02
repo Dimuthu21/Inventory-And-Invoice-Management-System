@@ -1,0 +1,133 @@
+﻿@{
+    ViewBag.Title = "Invoice List";
+    var customers = ViewBag.Customers as List<ERP_DAL.Models.Inventory.CustomerModel> ?? new List<ERP_DAL.Models.Inventory.CustomerModel>();
+}
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>@ViewBag.Title</title>
+    <link href="~/Content/css/inventory.css" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Tabs -->
+        <div class="tabs">
+            <a href="@Url.Action("SupplierItems","Inventory")"
+               class="tab @(ViewBag.ActiveTab as string == "SupplierItems" ? "active" : "")">
+                1. Supplier Items
+            </a>
+            <a href="@Url.Action("POCreate","Inventory")"
+               class="tab @(ViewBag.ActiveTab as string == "POCreate" ? "active" : "")">
+                2. Purchase Orders
+            </a>
+            <a href="@Url.Action("GRNCreate","Inventory")"
+               class="tab @(ViewBag.ActiveTab as string == "GRN" ? "active" : "")">
+                3. GRN
+            </a>
+            <a href="@Url.Action("InvoiceCreate","Inventory")"
+               class="tab @(ViewBag.ActiveTab as string == "Invoice" ? "active" : "")">
+                4. Invoice
+            </a>
+        </div>
+
+        <div class="top-header">
+            <h2>Invoice List</h2>
+            <button type="button" class="btn btn-primary" onclick="goToNewInvoice()">
+                <i class="fas fa-plus"></i> New Invoice
+            </button>
+        </div>
+
+        <!-- Hidden URLs for JS -->
+        @Html.Hidden("urlGetInvoiceList", Url.Action("GetInvoiceList", "Inventory"), new { id = "urlGetInvoiceList" })
+        @Html.Hidden("urlInvoiceCreate", Url.Action("InvoiceCreate", "Inventory"), new { id = "urlInvoiceCreate" })
+        @Html.Hidden("urlInvoicePrint", Url.Action("InvoicePrint", "Inventory"), new { id = "urlInvoicePrint" })
+
+        <!-- Filter Panel -->
+        <div class="panel">
+            <h3>Filter</h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>From Date</label>
+                    <input type="date" id="txtFromDate" />
+                </div>
+                <div class="form-group">
+                    <label>To Date</label>
+                    <input type="date" id="txtToDate" />
+                </div>
+                <div class="form-group">
+                    <label>Customer</label>
+                    <select id="ddlCustomer">
+                        <option value="">-- All Customers --</option>
+                        @foreach (var c in customers)
+                        {
+                            <option value="@c.Customer_ID">@c.Customer_Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Status</label>
+                    <select id="ddlInvStatus">
+                        <option value="">-- All --</option>
+                        <option value="Pending" selected>Pending</option>
+                        <option value="Completed">Completed</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Invoice No</label>
+                    <input type="text" id="txtInvoiceNoFilter" />
+                </div>
+                <div class="form-group">
+                    <label>Page Size</label>
+                    <input type="number" id="txtPageSize" value="10" min="1" max="100" />
+                </div>
+            </div>
+            <div class="button-group">
+                <button type="button" class="btn btn-primary" id="btnSearchInvoice">
+                    <i class="fas fa-search"></i> Search
+                </button>
+                <button type="button" class="btn btn-secondary" id="btnClearFilter">
+                    <i class="fas fa-eraser"></i> Clear
+                </button>
+            </div>
+        </div>
+
+        <!-- Invoice List Table -->
+        <div class="panel">
+            <h3>Invoices</h3>
+            <div class="table-container">
+                <table id="tblInvoiceList">
+                    <thead>
+                        <tr>
+                            <th>Invoice No</th>
+                            <th>Date</th>
+                            <th>Customer</th>
+                            <th>Sales Type</th>
+                            <th style="text-align:right;">Total</th>
+                            <th>Status</th>
+                            <th style="text-align:center;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td colspan="7" style="text-align:center;color:#999;">No records</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="pagination-bar">
+                <span id="lblInvoiceSummary" style="margin-right:10px;"></span>
+                <button type="button" class="btn btn-secondary" id="btnPrevPage">Prev</button>
+                <span id="lblPageInfo" style="margin:0 8px;">Page 1 / 1</span>
+                <button type="button" class="btn btn-secondary" id="btnNextPage">Next</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="@Url.Content("~/js/Inventory/InvoiceList.js")"></script>
+</body>
+</html>

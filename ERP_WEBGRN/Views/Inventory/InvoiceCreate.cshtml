@@ -1,0 +1,347 @@
+﻿@model ERP_DAL.Models.Inventory.InvoiceModel
+
+@{
+    bool isEditMode = Model != null && Model.Invoice_ID > 0;
+    ViewBag.Title = isEditMode ? "Edit Invoice" : "Create New Invoice";
+}
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>@ViewBag.Title</title>
+    <link href="~/Content/css/inventory.css" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
+
+    <style>
+        .top-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 25px;
+            padding-bottom: 15px;
+            border-bottom: 3px solid #3498db;
+        }
+
+            .top-header h2 {
+                margin: 0;
+                padding: 0;
+                border: none;
+            }
+
+        .validation-error {
+            color: #e74c3c;
+            font-size: 12px;
+            margin-top: 4px;
+            display: none;
+        }
+
+        .modal-backdrop {
+            opacity: 0.3 !important;
+        }
+
+        .modal-header {
+            background-color: #3498db;
+            color: #fff;
+        }
+
+        .modal-title {
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Tabs -->
+        <div class="tabs">
+            <a href="@Url.Action("SupplierItems","Inventory")"
+               class="tab @(ViewBag.ActiveTab as string == "SupplierItems" ? "active" : "")">
+                1. Supplier Items
+            </a>
+            <a href="@Url.Action("POCreate","Inventory")"
+               class="tab @(ViewBag.ActiveTab as string == "POCreate" ? "active" : "")">
+                2. Purchase Orders
+            </a>
+            <a href="@Url.Action("GRNCreate","Inventory")"
+               class="tab @(ViewBag.ActiveTab as string == "GRN" ? "active" : "")">
+                3. GRN
+            </a>
+            <a href="@Url.Action("InvoiceCreate","Inventory")"
+               class="tab @(ViewBag.ActiveTab as string == "Invoice" ? "active" : "")">
+                4. Invoice
+            </a>
+        </div>
+
+        <!-- Header -->
+        <div class="top-header">
+            <h2>@ViewBag.Title</h2>
+            <button type="button" class="btn btn-secondary" onclick="goToInvoiceList()">
+                <i class="fas fa-list"></i> List
+            </button>
+        </div>
+
+        <!-- Hidden model helpers -->
+        @Html.Hidden("hdnInvoiceId", Model.Invoice_ID, new { id = "hdnInvoiceId" })
+        @Html.Hidden("hdnStatus", Model.Status ?? "Pending", new { id = "hdnStatus" })
+        @Html.Hidden("hdnCustomerId", Model.Customer_ID, new { id = "hdnCustomerId" })
+
+        <!-- URLs for JS (no hard-coded strings in JS) -->
+        @Html.Hidden("urlSaveInvoice", Url.Action("SaveInvoice", "Inventory"), new { id = "urlSaveInvoice" })
+        @Html.Hidden("urlUpdateInvoice", Url.Action("UpdateInvoice", "Inventory"), new { id = "urlUpdateInvoice" })
+        @Html.Hidden("urlFinishInvoice", Url.Action("FinishInvoice", "Inventory"), new { id = "urlFinishInvoice" })
+        @Html.Hidden("urlDeleteInvoice", Url.Action("DeleteInvoice", "Inventory"), new { id = "urlDeleteInvoice" })
+        @Html.Hidden("urlGetInvoiceById", Url.Action("GetInvoiceById", "Inventory"), new { id = "urlGetInvoiceById" })
+        @Html.Hidden("urlSearchCustomers", Url.Action("SearchCustomers", "Inventory"), new { id = "urlSearchCustomers" })
+        @Html.Hidden("urlSearchProducts", Url.Action("SearchInvoiceProducts", "Inventory"), new { id = "urlSearchProducts" })
+        @Html.Hidden("urlGetProductByCode", Url.Action("GetProductByCode", "Inventory"), new { id = "urlGetProductByCode" })
+
+        <!-- Panel 1: Invoice Information -->
+        <div class="panel">
+            <h3>Invoice Information</h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Invoice No <span class="required">*</span></label>
+                    <input type="text" id="txtInvoiceNo" value="@Model.Invoice_No" readonly class="readonly" />
+                </div>
+
+                <div class="form-group">
+                    <label>Date <span class="required">*</span></label>
+                    <input type="date" id="txtInvoiceDate" value="@(Model.Invoice_Date == DateTime.MinValue ? DateTime.Now.ToString("yyyy-MM-dd") : Model.Invoice_Date.ToString("yyyy-MM-dd"))" />
+                </div>
+
+                <div class="form-group">
+                    <label>Sales Type <span class="required">*</span></label>
+                    <select id="ddlSalesType">
+                        <option value="Cash" @(Model.Sales_Type == "Cash" ? "selected" : "")>Cash</option>
+                        <option value="Credit" @(Model.Sales_Type == "Credit" ? "selected" : "")>Credit</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Currency</label>
+                    <input type="text" id="txtCurrency" value="@(string.IsNullOrEmpty(Model.Currency) ? "LKR" : Model.Currency)" readonly class="readonly" />
+                </div>
+
+                <div class="form-group full-width">
+                    <label>Customer <span class="required">*</span></label>
+                    <div style="display:flex; gap:8px;">
+                        <input type="text" id="txtCustomerName" value="@Model.Customer_Name" readonly class="readonly" style="flex:1;" />
+                        <button type="button" class="btn btn-primary" id="btnSearchCustomer">
+                            <i class="fas fa-search"></i>
+                        </button>
+                    </div>
+                    <span id="valCustomer" class="validation-error">Please select a customer.</span>
+                </div>
+
+                <div class="form-group">
+                    <label>Address</label>
+                    <textarea id="txtCustomerAddress" rows="2" readonly class="readonly">@Model.Customer_Address</textarea>
+                </div>
+
+                <div class="form-group">
+                    <label>Phone</label>
+                    <input type="text" id="txtCustomerPhone" value="@Model.Customer_Phone" readonly class="readonly" />
+                </div>
+            </div>
+        </div>
+
+        <!-- Panel 2: Add Items -->
+        <div class="panel">
+            <h3>Add Items</h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Product Code <span class="required">*</span></label>
+                    <div style="display:flex; gap:8px;">
+                        <input type="text" id="txtProductCode" autocomplete="off" />
+                        <button type="button" class="btn btn-primary" id="btnSearchProduct">
+                            <i class="fas fa-search"></i>
+                        </button>
+                    </div>
+                    <span id="valProduct" class="validation-error">Please select a product.</span>
+                </div>
+
+                <div class="form-group">
+                    <label>Product Name</label>
+                    <input type="text" id="txtProductName" readonly class="readonly" />
+                </div>
+
+                <div class="form-group">
+                    <label>Unit</label>
+                    <input type="text" id="txtUnit" readonly class="readonly" />
+                </div>
+
+                <div class="form-group">
+                    <label>Available Stock</label>
+                    <input type="number" id="txtAvailableStock" readonly class="readonly" step="0.01" />
+                </div>
+
+                <div class="form-group">
+                    <label>Qty <span class="required">*</span></label>
+                    <input type="number" id="txtQty" step="0.01" min="0" />
+                    <span id="valQty" class="validation-error">Quantity must be greater than 0 and not exceed available stock.</span>
+                </div>
+
+                <div class="form-group">
+                    <label>Unit Price (@(string.IsNullOrEmpty(Model.Currency) ? "LKR" : Model.Currency)) <span class="required">*</span></label>
+                    <input type="number" id="txtUnitPrice" step="0.01" min="0" />
+                    <span id="valUnitPrice" class="validation-error">Unit price must be greater than or equal to 0.</span>
+                </div>
+            </div>
+
+            <div class="button-group">
+                <button type="button" class="btn btn-primary" id="btnAddItem">
+                    <i class="fas fa-plus"></i> Add Item
+                </button>
+                <button type="button" class="btn btn-secondary" id="btnClearItem">
+                    <i class="fas fa-eraser"></i> Clear
+                </button>
+            </div>
+        </div>
+
+        <!-- Panel 3: Items List -->
+        <div class="panel">
+            <h3>Items List</h3>
+            <div class="table-container">
+                <table id="tblInvoiceItems">
+                    <thead>
+                        <tr>
+                            <th>Product</th>
+                            <th>Qty</th>
+                            <th>Unit Price</th>
+                            <th>Line Total</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td colspan="5" style="text-align:center;color:#999;">No items added yet</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Summary Panel -->
+        <div class="panel summary-panel">
+            <h3>Summary</h3>
+            <div id="summaryContent">
+                <p style="text-align:center;color:#fff;">No items added yet</p>
+            </div>
+            <div class="summary-grid" style="margin-top:15px;">
+                <div class="summary-item">
+                    <label>Total Items:</label>
+                    <span id="lblTotalItems">0</span>
+                </div>
+                <div class="summary-item">
+                    <label>Total Quantity:</label>
+                    <span id="lblTotalQty">0</span>
+                </div>
+                <div class="summary-item">
+                    <label>Total Amount:</label>
+                    <span id="lblTotalAmount">@((Model.Currency ?? "LKR")) 0.00</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="action-buttons">
+            <button type="button" id="btnSaveInvoice" class="btn btn-success">
+                <i class="fas fa-save"></i> Save
+            </button>
+            <button type="button" id="btnUpdateInvoice" class="btn btn-success" style="display:none;">
+                <i class="fas fa-save"></i> Update
+            </button>
+            <button type="button" id="btnDeleteInvoice" class="btn btn-danger" style="display:none;">
+                <i class="fas fa-trash"></i> Delete
+            </button>
+            <button type="button" id="btnFinishInvoice" class="btn btn-success" style="margin-left:10px;">
+                <i class="fas fa-check-circle"></i> Finish
+            </button>
+            <button type="button" id="btnClearAll" class="btn btn-secondary">
+                <i class="fas fa-eraser"></i> Clear
+            </button>
+        </div>
+    </div>
+
+    <!-- Customer Search Modal -->
+    <div class="modal fade" id="customerModal" tabindex="-1" role="dialog" aria-labelledby="customerModalLabel">
+        <div class="modal-dialog modal-lg" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="customerModalLabel">Select Customer</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close" style="background:none;border:none;color:#fff;">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div style="display:flex;gap:10px;margin-bottom:10px;">
+                        <input type="text" id="txtCustomerSearch" class="form-control" placeholder="Search by name or phone..." />
+                        <button type="button" class="btn btn-primary" id="btnSearchCustomerModal"><i class="fas fa-search"></i></button>
+                    </div>
+                    <div class="table-container">
+                        <table id="tblCustomers" class="table table-bordered table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Address</th>
+                                    <th>Phone</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr><td colspan="3" style="text-align:center;color:#999;">Type and search...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Product Search Modal -->
+    <div class="modal fade" id="productModal" tabindex="-1" role="dialog" aria-labelledby="productModalLabel">
+        <div class="modal-dialog modal-lg" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="productModalLabel">Select Product</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close" style="background:none;border:none;color:#fff;">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div style="display:flex;gap:10px;margin-bottom:10px;">
+                        <input type="text" id="txtProductSearch" class="form-control" placeholder="Search by code or name..." />
+                        <button type="button" class="btn btn-primary" id="btnSearchProductModal"><i class="fas fa-search"></i></button>
+                    </div>
+                    <div class="table-container">
+                        <table id="tblProducts" class="table table-bordered table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Code</th>
+                                    <th>Name</th>
+                                    <th>Unit</th>
+                                    <th>Available Stock</th>
+                                    <th>Unit Price</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr><td colspan="5" style="text-align:center;color:#999;">Type and search...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <!-- If you already have Bootstrap js included globally, you can remove the next line -->
+    <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="@Url.Content("~/js/Inventory/InvoiceCreate.js")"></script>
+</body>
+</html>
