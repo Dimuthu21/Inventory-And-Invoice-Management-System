@@ -1,0 +1,227 @@
+﻿@model ERP_DAL.Models.Inventory.GRNModel
+
+@{
+    ViewBag.Title = ViewBag.IsEditMode ? "Edit GRN" : "Create New GRN";
+    var suppliers = ViewBag.Suppliers as List<ERP_DAL.Models.Inventory.SupplierModel>;
+    // Ensure purchaseOrders and products are defined to avoid CS0103 errors
+    var purchaseOrders = ViewBag.PurchaseOrders as List<ERP_DAL.Models.Inventory.POModel> ?? new List<ERP_DAL.Models.Inventory.POModel>();
+    var products = ViewBag.Products as List<ERP_DAL.Models.Inventory.ProductModel> ?? new List<ERP_DAL.Models.Inventory.ProductModel>();
+}
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>@ViewBag.Title</title>
+    <link href="~/Content/css/inventory.css" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
+</head>
+<body>
+    <div class="container">
+        <h2>@ViewBag.Title</h2>
+
+        <!-- Header Panel -->
+        <div class="panel">
+            <h3>GRN Information</h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>GRN No <span class="required">*</span></label>
+                    <input type="text" id="txtGRNNo" value="@Model.GRN_No" readonly class="readonly" />
+                    <input type="hidden" id="hdnGRNId" value="@Model.GRN_ID" />
+                </div>
+
+                <div class="form-group">
+                    <label>Date <span class="required">*</span></label>
+                    <input type="date" id="txtDate" value="@Model.GRN_Date.ToString("yyyy-MM-dd")" />
+                </div>
+
+                <div class="form-group">
+                    <label>Supplier <span class="required">*</span></label>
+                    <select id="ddlSupplier">
+                        <option value="">-- Select Supplier --</option>
+                        @foreach (var supplier in suppliers)
+                        {
+                            <option value="@supplier.Supplier_ID" @(supplier.Supplier_ID == Model.Supplier_ID ? "selected" : "")>
+                                @supplier.Supplier_Name
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>PO No <span class="required">*</span></label>
+                    <select id="ddlPONo">
+                        <option value="">-- Select PO --</option>
+                        @foreach (var po in purchaseOrders)
+                        {
+                            <option value="@po.PO_ID" @(po.PO_ID == Model.PO_ID ? "selected" : "")>
+                                @po.PO_No
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Currency</label>
+                    <input type="text" id="txtCurrency" value="LKR" readonly class="readonly" />
+                </div>
+
+                <div class="form-group full-width">
+                    <label>Remarks</label>
+                    <textarea id="txtRemarks" rows="2">@Model.Remarks</textarea>
+                </div>
+            </div>
+        </div>
+
+        <!-- Item Entry Panel -->
+        <div class="panel">
+            <h3>Add Items</h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Product <span class="required">*</span></label>
+                    <select id="ddlProduct">
+                        <option value="">-- Select Product --</option>
+                        @foreach (var product in products)
+                        {
+                            <option value="@product.Product_ID" data-unit="@product.Unit_Of_Measure">
+                                @product.Product_Code - @product.Product_Name
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Unit of Measure</label>
+                    <input type="text" id="txtUnit" readonly class="readonly" />
+                </div>
+
+                <div class="form-group">
+                    <label>Ordered Qty</label>
+                    <input type="number" id="txtOrderedQty" readonly class="readonly" step="0.01" />
+                </div>
+
+                <div class="form-group">
+                    <label>Received Qty <span class="required">*</span></label>
+                    <input type="number" id="txtReceivedQty" step="0.01" />
+                </div>
+
+                <div class="form-group">
+                    <label>Damaged Qty</label>
+                    <input type="number" id="txtDamagedQty" value="0" step="0.01" />
+                </div>
+
+                <div class="form-group">
+                    <label>Price per Unit <span class="required">*</span></label>
+                    <input type="number" id="txtPrice" step="0.01" />
+                </div>
+
+                <div class="form-group full-width">
+                    <label>Comments</label>
+                    <input type="text" id="txtComments" />
+                </div>
+            </div>
+
+            <div class="button-group">
+                <button type="button" class="btn btn-primary" onclick="addItem()">
+                    <i class="fas fa-plus"></i> Add Item
+                </button>
+                <button type="button" class="btn btn-secondary" onclick="clearItemFields()">
+                    <i class="fas fa-eraser"></i> Clear
+                </button>
+            </div>
+        </div>
+
+        <!-- Items Table -->
+        <div class="panel">
+            <h3>Items List</h3>
+            <div class="table-container">
+                <table id="tblItems">
+                    <thead>
+                        <tr>
+                            <th>Product</th>
+                            <th>Unit</th>
+                            <th>Ordered</th>
+                            <th>Received</th>
+                            <th>Damaged</th>
+                            <th>Price</th>
+                            <th>Line Total</th>
+                            <th>Comments</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (Model.Items != null && Model.Items.Count > 0)
+                        {
+                            foreach (var item in Model.Items)
+                            {
+                                <tr data-productid="@item.Product_ID">
+                                    <td>@item.Product_Name</td>
+                                    <td>@item.Unit_Of_Measure</td>
+                                    <td>@item.Ordered_Qty</td>
+                                    <td>@item.Received_Qty</td>
+                                    <td>@item.Damaged_Qty</td>
+                                    <td>@item.Price_Per_Unit.ToString("N2")</td>
+                                    <td>@item.Line_Total.ToString("N2")</td>
+                                    <td>@item.Comments</td>
+                                    <td class="action-cell">
+                                        <i class="fas fa-edit edit-icon" onclick="editRow(this)" title="Edit"></i>
+                                        <i class="fas fa-trash delete-icon" onclick="deleteRow(this)" title="Delete"></i>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Summary Panel -->
+        <div class="panel summary-panel">
+            <h3>Summary</h3>
+            <div class="summary-grid">
+                <div class="summary-item">
+                    <label>Total Received Qty:</label>
+                    <span id="lblTotalReceived">@Model.Total_Received_Qty</span>
+                </div>
+                <div class="summary-item">
+                    <label>Total Damaged Qty:</label>
+                    <span id="lblTotalDamaged">@Model.Total_Damaged_Qty</span>
+                </div>
+                <div class="summary-item">
+                    <label>Total Amount (LKR):</label>
+                    <span id="lblTotalAmount">@Model.Total_Amount.ToString("N2")</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="action-buttons">
+            @if (ViewBag.IsEditMode)
+            {
+                <button type="button" class="btn btn-success" onclick="updateInventory()">
+                    <i class="fas fa-save"></i> Update Inventory
+                </button>
+                <button type="button" class="btn btn-danger" onclick="deleteInventory()">
+                    <i class="fas fa-trash"></i> Delete Inventory
+                </button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-success" onclick="saveInventory()">
+                    <i class="fas fa-save"></i> Save Inventory
+                </button>
+                <button type="button" class="btn btn-secondary" onclick="clearAll()">
+                    <i class="fas fa-eraser"></i> Clear
+                </button>
+            }
+            <button type="button" class="btn btn-secondary" onclick="backToList()">
+                <i class="fas fa-arrow-left"></i> Back to List
+            </button>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="@Url.Content("~/js/Inventory/GRNCreate.js")"></script>
+</body>
+</html>

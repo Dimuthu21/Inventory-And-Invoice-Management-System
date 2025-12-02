@@ -1,0 +1,37 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.36705.20 d17.14
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ERP_WEBGRN", "ERP_WEBGRN\ERP_WEBGRN.csproj", "{B2A47168-2109-4E58-B013-2DFBBC77E346}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ERP_BAL", "ERP_BAL\ERP_BAL.csproj", "{F92DFBA3-52C5-4113-A883-9369406889DF}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ERP_DAL", "ERP_DAL\ERP_DAL.csproj", "{B33CD503-88C9-473E-BE7A-470E3081E1B4}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B2A47168-2109-4E58-B013-2DFBBC77E346}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B2A47168-2109-4E58-B013-2DFBBC77E346}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B2A47168-2109-4E58-B013-2DFBBC77E346}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B2A47168-2109-4E58-B013-2DFBBC77E346}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F92DFBA3-52C5-4113-A883-9369406889DF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F92DFBA3-52C5-4113-A883-9369406889DF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F92DFBA3-52C5-4113-A883-9369406889DF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F92DFBA3-52C5-4113-A883-9369406889DF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B33CD503-88C9-473E-BE7A-470E3081E1B4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B33CD503-88C9-473E-BE7A-470E3081E1B4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B33CD503-88C9-473E-BE7A-470E3081E1B4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B33CD503-88C9-473E-BE7A-470E3081E1B4}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {D5E1FD7E-FA75-46C3-96BE-A2201F3425F5}
+	EndGlobalSection
+EndGlobal

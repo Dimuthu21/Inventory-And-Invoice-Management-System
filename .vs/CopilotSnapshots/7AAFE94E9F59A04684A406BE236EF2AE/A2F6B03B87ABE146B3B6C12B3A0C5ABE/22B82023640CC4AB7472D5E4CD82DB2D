@@ -1,0 +1,47 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Configuration;
+using System.Data;
+using System.Data.SqlClient;
+using System.Threading.Tasks;
+using ERP_DAL.Models.Inventory;
+
+namespace ERP_DAL.Implementations.Inventory
+{
+    public partial class GRNRepository
+    {
+        public async Task<Dictionary<int, Tuple<decimal, decimal>>> GetAggregatedReceivedByPOAsync(int poId)
+        {
+            var result = new Dictionary<int, Tuple<decimal, decimal>>();
+
+            using (var conn = CreateConnection())
+            using (var cmd = new SqlCommand(@"
+                SELECT GI.Product_ID,
+                       SUM(GI.Received_Qty) AS TotalReceived,
+                       SUM(GI.Damaged_Qty) AS TotalDamaged
+                FROM GRN G
+                INNER JOIN GRN_Items GI ON G.GRN_ID = GI.GRN_ID
+                WHERE G.PO_ID = @PO_ID AND G.Is_Deleted = 0
+                GROUP BY GI.Product_ID", conn))
+            {
+                cmd.CommandType = CommandType.Text;
+                cmd.Parameters.AddWithValue("@PO_ID", poId);
+
+                await conn.OpenAsync();
+                using (var reader = await cmd.ExecuteReaderAsync())
+                {
+                    while (await reader.ReadAsync())
+                    {
+                        int pid = reader.GetInt32(reader.GetOrdinal("Product_ID"));
+                        decimal totRec = reader["TotalReceived"] == DBNull.Value ? 0 : Convert.ToDecimal(reader["TotalReceived"]);
+                        decimal totDam = reader["TotalDamaged"] == DBNull.Value ? 0 : Convert.ToDecimal(reader["TotalDamaged"]);
+
+                        result[pid] = Tuple.Create(totRec, totDam);
+                    }
+                }
+            }
+
+            return result;
+        }
+    }
+}

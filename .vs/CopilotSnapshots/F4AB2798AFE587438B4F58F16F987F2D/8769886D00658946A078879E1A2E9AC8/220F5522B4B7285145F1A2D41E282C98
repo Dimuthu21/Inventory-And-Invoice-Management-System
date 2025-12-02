@@ -1,0 +1,46 @@
+﻿$(document).ready(function () {
+    loadPOList();
+
+    $('#ddlPOListSupplier').change(function () {
+        loadPOList();
+    });
+
+    $(document).on('dblclick', '#tblPOList tbody tr', function () {
+        var id = $(this).data('poid');
+        if (id) window.location.href = '/Inventory/POCreate?poId=' + id;
+    });
+
+    $(document).on('click', '.delete-po', function (e) {
+        e.stopPropagation();
+        var id = $(this).closest('tr').data('poid');
+        if (!confirm('Delete this PO?')) return;
+        $.post('/Inventory/DeletePO', { id: id }, function (res) {
+            if (res.success) loadPOList();
+            else alert(res.message || 'Failed to delete');
+        });
+    });
+});
+
+function loadPOList() {
+    // Call server endpoint that returns in-memory PO list
+    $.post('/Inventory/GetPOList', {}, function (res) {
+        if (!res.success) return;
+        var tbody = $('#tblPOList tbody');
+        tbody.empty();
+        if (!res.data || res.data.length === 0) {
+            tbody.append('<tr><td colspan="5" style="text-align:center;color:#999;">No POs</td></tr>');
+            return;
+        }
+        $.each(res.data, function (i, p) {
+            var total = parseFloat(p.totalAmount) || 0;
+            var row = '<tr data-poid="' + p.poId + '">' +
+                '<td>' + p.poNo + '</td>' +
+                '<td>' + p.poDate + '</td>' +
+                '<td>' + (p.supplierName || '') + '</td>' +
+                '<td style="text-align:right;">' + total.toFixed(2) + '</td>' +
+                '<td style="text-align:center;"><button class="delete-po">Delete</button></td>' +
+                '</tr>';
+            tbody.append(row);
+        });
+    });
+}

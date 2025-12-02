@@ -1,0 +1,52 @@
+﻿@{
+    ViewBag.Title = "Purchase Orders";
+    var suppliers = ViewBag.Suppliers as List<ERP_DAL.Models.Inventory.SupplierModel>;
+}
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>@ViewBag.Title</title>
+    <link href="~/Content/css/inventory.css" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+</head>
+<body>
+    <div class="container">
+        <h2>Purchase Orders</h2>
+        <div class="panel">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                    <label>Supplier: </label>
+                    <select id="ddlPOListSupplier">
+                        <option value="">-- All --</option>
+                        @foreach (var s in suppliers)
+                        {
+                            <option value="@s.Supplier_ID">@s.Supplier_Name</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <button class="btn btn-primary" onclick="window.location.href='@Url.Action("POCreate","Inventory")'">New PO</button>
+                </div>
+            </div>
+            <table id="tblPOList" class="items-table" style="margin-top:15px; width:100%;">
+                <thead>
+                    <tr>
+                        <th>PO No</th>
+                        <th>Date</th>
+                        <th>Supplier</th>
+                        <th style="text-align:right;">Total</th>
+                        <th style="text-align:center;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td colspan="5" style="text-align:center;color:#999;">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="@Url.Content("~/js/Inventory/POList.js")"></script>
+</body>
+</html>

@@ -1,0 +1,891 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Web.Mvc;
+using ERP_DAL.Models.Inventory;
+using System.IO;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace ERP_WEB.Controllers
+{
+    public class InventoryController : Controller
+    {
+        private static List<GRNModel> _grnList = null;
+        private static Dictionary<int, List<POReceivedItem>> _poReceivedItems = null;
+        private static Dictionary<int, List<SupplierItemModel>> _supplierItemsStore = new Dictionary<int, List<SupplierItemModel>>();
+        private static List<InMemoryPO> _poStore = new List<InMemoryPO>();
+
+        private class InMemoryPO
+        {
+            public int PO_ID { get; set; }
+            public string PO_No { get; set; }
+            public DateTime PO_Date { get; set; }
+            public int Supplier_ID { get; set; }
+            public string Currency { get; set; }
+            public string Remarks { get; set; }
+            public bool Is_Deleted { get; set; }
+            public List<InMemoryPOItem> Items { get; set; } = new List<InMemoryPOItem>();
+        }
+
+        private class InMemoryPOItem
+        {
+            public int Product_ID { get; set; }
+            public string Product_Name { get; set; }
+            public string Unit_Of_Measure { get; set; }
+            public decimal Ordered_Qty { get; set; }
+            public decimal Price_Per_Unit { get; set; }
+        }
+
+        public InventoryController()
+        {
+            if (_grnList == null)
+            {
+                _grnList = GetInitialGRNList();
+            }
+            if (_poReceivedItems == null)
+            {
+                _poReceivedItems = new Dictionary<int, List<POReceivedItem>>();
+            }
+        }
+
+        // PAGE 1: Create/Edit GRN
+        public ActionResult GRNCreate(int? id, int? poId)
+        {
+            GRNModel model = new GRNModel();
+
+            if (id.HasValue && id.Value > 0)
+            {
+                // EDIT MODE - Load existing GRN
+                model = _grnList.FirstOrDefault(x => x.GRN_ID == id.Value && !x.Is_Deleted);
+                if (model == null)
+                {
+                    return RedirectToAction("GRNList");
+                }
+                ViewBag.IsEditMode = true;
+                ViewBag.HasItems = model.Items != null && model.Items.Count > 0;
+
+                // Recompute totals for the model in edit mode
+                model.Total_Received_Qty = model.Items.Sum(x => x.Received_Qty);
+                model.Total_Damaged_Qty = model.Items.Sum(x => x.Damaged_Qty);
+                model.Total_Amount = model.Items.Sum(x => x.Line_Total);
+            }
+            else if (poId.HasValue && poId.Value > 0)
+            {
+                // NEW GRN for specific PO
+                model.GRN_No = "GRN-" + DateTime.Now.ToString("yyyyMMddHHmmss");
+                model.PO_ID = poId.Value;
+
+                var po = _poStore.FirstOrDefault(p => p.PO_ID == poId.Value && !p.Is_Deleted);
+                if (po != null)
+                {
+                    model.Supplier_ID = po.Supplier_ID;
+                    model.Currency = po.Currency;
+                    model.PO_No = po.PO_No;
+
+                    var supplier = GetHardcodedSuppliers().FirstOrDefault(s => s.Supplier_ID == po.Supplier_ID);
+                    if (supplier != null)
+                    {
+                        model.Supplier_Name = supplier.Supplier_Name;
+                    }
+                }
+
+                ViewBag.IsEditMode = false;
+                ViewBag.HasItems = false;
+            }
+            else
+            {
+                // NEW MODE - Empty form
+                model.GRN_No = "GRN-" + DateTime.Now.ToString("yyyyMMddHHmmss");
+                ViewBag.IsEditMode = false;
+                ViewBag.HasItems = false;
+            }
+
+            ViewBag.Suppliers = GetHardcodedSuppliers();
+            return View(model);
+        }
+
+        // PAGE 2: GRN List
+        public ActionResult GRNList()
+        {
+            ViewBag.Suppliers = GetHardcodedSuppliers();
+            return View();
+        }
+
+        // PAGE 3: Print Page
+        public ActionResult GRNPrint(int id)
+        {
+            var model = _grnList.FirstOrDefault(x => x.GRN_ID == id && !x.Is_Deleted);
+            if (model == null)
+            {
+                return RedirectToAction("GRNList");
+            }
+            return View(model);
+        }
+
+        // NEW: Supplier Items page
+        public ActionResult SupplierItems()
+        {
+            ViewBag.ActiveTab = "SupplierItems";
+            ViewBag.Suppliers = GetHardcodedSuppliers();
+            return View();
+        }
+
+        // NEW: Purchase Order Create page
+        public ActionResult POCreate(int? poId)
+        {
+            ViewBag.ActiveTab = "POCreate";
+            ViewBag.Suppliers = GetHardcodedSuppliers();
+
+            var model = new POModel();
+            model.PO_Date = DateTime.Now;
+            model.Currency = "LKR";
+
+            if (poId.HasValue && poId.Value > 0)
+            {
+                var po = _poStore.FirstOrDefault(x => x.PO_ID == poId.Value && !x.Is_Deleted);
+                if (po != null)
+                {
+                    // Map InMemoryPO to POModel expected by view (light mapping)
+                    model.PO_ID = po.PO_ID;
+                    model.PO_No = po.PO_No;
+                    model.PO_Date = po.PO_Date;
+                    model.Supplier_ID = po.Supplier_ID;
+                    model.Currency = po.Currency;
+                    model.Remarks = po.Remarks;
+                }
+            }
+
+            return View(model);
+        }
+
+        // AJAX: Get All POs by Supplier (including those with items)
+        [HttpPost]
+        public JsonResult GetPOsBySupplier(int supplierId)
+        {
+            // Fetch from in-memory _poStore
+            var allPOs = _poStore.Where(x => x.Supplier_ID == supplierId && !x.Is_Deleted).ToList();
+
+            return Json(new
+            {
+                success = true,
+                data = allPOs.Select(p => new
+                {
+                    poId = p.PO_ID,
+                    poNo = p.PO_No,
+                    poDate = p.PO_Date.ToString("dd/MM/yyyy"),
+                    currency = p.Currency,
+                    hasItems = p.Items != null && p.Items.Any(),
+                    isCompleted = IsPOCompleted(p.PO_ID)
+                })
+            });
+        }
+
+        // AJAX: Get PO Details
+        [HttpPost]
+        public JsonResult GetPODetails(int poId)
+        {
+            var po = _poStore.FirstOrDefault(x => x.PO_ID == poId && !x.Is_Deleted);
+            if (po == null)
+            {
+                return Json(new { success = false, message = "PO not found" });
+            }
+
+            // Get supplier's supplier items to find default price
+            List<SupplierItemModel> supplierItems = null;
+            if (_supplierItemsStore.ContainsKey(po.Supplier_ID))
+                supplierItems = _supplierItemsStore[po.Supplier_ID];
+
+            var poItems = po.Items.Select(i => new POItemModel
+            {
+                Product_ID = i.Product_ID,
+                Product_Code = "",
+                Product_Name = i.Product_Name,
+                Unit_Of_Measure = i.Unit_Of_Measure,
+                Ordered_Qty = i.Ordered_Qty,
+                Received_Qty = GetTotalReceived(poId, i.Product_ID),
+                Pending_Qty = i.Ordered_Qty - GetTotalReceived(poId, i.Product_ID)
+            }).ToList();
+
+            var productsDto = poItems.Select(p => new
+            {
+                productId = p.Product_ID,
+                productCode = p.Product_Code,
+                productName = p.Product_Name,
+                unit = p.Unit_Of_Measure,
+                orderedQty = p.Ordered_Qty,
+                receivedQty = p.Received_Qty,
+                pendingQty = p.Pending_Qty,
+                defaultPrice = (supplierItems != null ? (supplierItems.FirstOrDefault(s => s.Product_ID == p.Product_ID)?.Default_Price ?? 0m) : 0m)
+            });
+
+            var receivedItems = GetReceivedItemsForPO(poId);
+
+            return Json(new
+            {
+                success = true,
+                currency = po.Currency,
+                hasReceivedItems = receivedItems.Count > 0,
+                products = productsDto,
+                receivedItems = receivedItems.Select(r => new
+                {
+                    productId = r.Product_ID,
+                    productName = r.Product_Name,
+                    unit = r.Unit_Of_Measure,
+                    orderedQty = r.Ordered_Qty,
+                    receivedQty = r.Received_Qty,
+                    damagedQty = r.Damaged_Qty,
+                    price = r.Price_Per_Unit,
+                    lineTotal = r.Line_Total,
+                    comments = r.Comments
+                })
+            });
+        }
+
+        // GET: PO List view
+        public ActionResult POList()
+        {
+            ViewBag.Suppliers = GetHardcodedSuppliers();
+            return View();
+        }
+
+        // AJAX: Get GRN List
+        [HttpPost]
+        public JsonResult GetGRNList(GRNFilterModel filter)
+        {
+            var data = _grnList.Where(x => !x.Is_Deleted).ToList();
+
+            if (filter.From_Date.HasValue)
+                data = data.Where(x => x.GRN_Date >= filter.From_Date.Value).ToList();
+
+            if (filter.To_Date.HasValue)
+                data = data.Where(x => x.GRN_Date <= filter.To_Date.Value).ToList();
+
+            if (filter.Supplier_ID.HasValue && filter.Supplier_ID.Value > 0)
+                data = data.Where(x => x.Supplier_ID == filter.Supplier_ID.Value).ToList();
+
+            // NEW: Filter by PO No if provided
+            if (!string.IsNullOrWhiteSpace(filter.PO_No))
+                data = data.Where(x => !string.IsNullOrEmpty(x.PO_No) &&
+                                       x.PO_No.Contains(filter.PO_No))
+                           .ToList();
+
+            // CALCULATE STATUS PROPERLY: Completed only when for every PO item total received (received + damaged) >= ordered
+            foreach (var grn in data)
+            {
+                var poItems = GetPOItemsWithPending(grn.PO_ID);
+                bool allItemsCompleted = true;
+
+                foreach (var poItem in poItems)
+                {
+                    var totalReceived = GetTotalReceived(grn.PO_ID, poItem.Product_ID);
+                    if (totalReceived < poItem.Ordered_Qty)
+                    {
+                        allItemsCompleted = false;
+                        break;
+                    }
+                }
+
+                grn.Status = allItemsCompleted ? "Completed" : "Pending";
+            }
+
+            int totalRecords = data.Count();
+            var pagedData = data
+                .OrderByDescending(x => x.GRN_Date)
+                .Skip((filter.PageNumber - 1) * filter.PageSize)
+                .Take(filter.PageSize)
+                .ToList();
+
+            return Json(new
+            {
+                success = true,
+                data = pagedData.Select(g => new
+                {
+                    grnId = g.GRN_ID,
+                    grnNo = g.GRN_No,
+                    poNo = g.PO_No,                 // NEW: send PO No to UI
+                    grnDate = g.GRN_Date.ToString("dd/MM/yyyy"),
+                    supplierName = g.Supplier_Name,
+                    totalAmount = g.Total_Amount,
+                    currency = g.Currency ?? "LKR",
+                    status = g.Status
+                }),
+                totalRecords = totalRecords,
+                totalPages = (int)Math.Ceiling((double)totalRecords / filter.PageSize)
+            });
+        }
+
+        // AJAX: Save GRN - read JSON body explicitly to ensure robust binding
+        [HttpPost]
+        public JsonResult SaveGRN()
+        {
+            try
+            {
+                string json = new StreamReader(Request.InputStream).ReadToEnd();
+                if (string.IsNullOrWhiteSpace(json))
+                    return Json(new { success = false, message = "Invalid request" });
+
+                var jobj = JObject.Parse(json);
+
+                var model = new GRNModel();
+                model.GRN_No = (string)jobj["GRN_No"] ?? (string)jobj["grnNo"] ?? model.GRN_No;
+
+                // Parse date safely
+                DateTime dt;
+                if (DateTime.TryParse((string)jobj["GRN_Date"] ?? (string)jobj["grnDate"], out dt))
+                    model.GRN_Date = dt;
+
+                model.Supplier_ID = (int?)(jobj["Supplier_ID"] ?? jobj["supplierId"]) ?? 0;
+                model.PO_ID = (int?)(jobj["PO_ID"] ?? jobj["poId"]) ?? 0;
+                model.Currency = (string)jobj["Currency"] ?? (string)jobj["currency"] ?? model.Currency;
+                model.Remarks = (string)jobj["Remarks"] ?? (string)jobj["remarks"] ?? model.Remarks;
+
+                // Parse items array robustly -- handle both "Items" and "items"
+                var itemsToken = jobj["Items"] ?? jobj["items"];
+                List<GRNItemModel> items = null;
+                if (itemsToken != null && itemsToken.Type == JTokenType.Array)
+                {
+                    items = JsonConvert.DeserializeObject<List<GRNItemModel>>(itemsToken.ToString());
+
+                    // Recompute line totals to ensure values are correct
+                    foreach (var itm in items)
+                    {
+                        itm.Line_Total = itm.Price_Per_Unit * (itm.Received_Qty + itm.Damaged_Qty);
+                    }
+                }
+
+                model.Items = items ?? new List<GRNItemModel>();
+
+                if (model.Items == null || model.Items.Count == 0)
+                {
+                    return Json(new { success = false, message = "Please add at least one item" });
+                }
+
+                int newId = _grnList.Any() ? _grnList.Max(x => x.GRN_ID) + 1 : 1;
+
+                model.GRN_ID = newId;
+                model.Created_Date = DateTime.Now;
+                model.Is_Deleted = false;
+
+                var supplier = GetHardcodedSuppliers().FirstOrDefault(s => s.Supplier_ID == model.Supplier_ID);
+                model.Supplier_Name = supplier?.Supplier_Name ?? "";
+
+                var po = GetHardcodedPOs().FirstOrDefault(p => p.PO_ID == model.PO_ID);
+                model.PO_No = po?.PO_No ?? "";
+
+                model.Total_Received_Qty = model.Items.Sum(x => x.Received_Qty);
+                model.Total_Damaged_Qty = model.Items.Sum(x => x.Damaged_Qty);
+                model.Total_Amount = model.Items.Sum(x => x.Line_Total);
+
+                UpdatePOReceivedQuantities(model.PO_ID, model.Items);
+
+                _grnList.Add(model);
+
+                return Json(new
+                {
+                    success = true,
+                    message = "Inventory saved successfully",
+                    grnId = newId
+                });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = "Error: " + ex.Message });
+            }
+        }
+
+        // AJAX: Update GRN - read JSON body explicitly and parse robustly
+        [HttpPost]
+        public JsonResult UpdateGRN()
+        {
+            try
+            {
+                string json = new StreamReader(Request.InputStream).ReadToEnd();
+                if (string.IsNullOrWhiteSpace(json))
+                    return Json(new { success = false, message = "Invalid request" });
+
+                var jobj = JObject.Parse(json);
+                int grnId = (int?)(jobj["GRN_ID"] ?? jobj["grnId"]) ?? 0;
+
+                var existingGRN = _grnList.FirstOrDefault(x => x.GRN_ID == grnId);
+                if (existingGRN == null)
+                {
+                    return Json(new { success = false, message = "GRN not found" });
+                }
+
+                // parse new items if provided
+                var itemsToken = jobj["Items"] ?? jobj["items"];
+                List<GRNItemModel> newItems = null;
+                if (itemsToken != null && itemsToken.Type == JTokenType.Array)
+                {
+                    newItems = JsonConvert.DeserializeObject<List<GRNItemModel>>(itemsToken.ToString());
+                    foreach (var itm in newItems)
+                    {
+                        itm.Line_Total = itm.Price_Per_Unit * (itm.Received_Qty + itm.Damaged_Qty);
+                    }
+                }
+
+                // update basic fields
+                DateTime dt;
+                if (DateTime.TryParse((string)jobj["GRN_Date"] ?? (string)jobj["grnDate"], out dt))
+                    existingGRN.GRN_Date = dt;
+
+                existingGRN.Remarks = (string)jobj["Remarks"] ?? (string)jobj["remarks"] ?? existingGRN.Remarks;
+
+                // If PO changed in the update request, we may need to adjust PO received quantities across old and new PO
+                int newPOId = (int?)(jobj["PO_ID"] ?? jobj["poId"]) ?? existingGRN.PO_ID;
+
+                // Adjust aggregated PO received quantities: subtract old items from old PO and add new items to new PO
+                if (newItems != null)
+                {
+                    // Remove old items from aggregated tracking for existingGRN.PO_ID
+                    ApplyPOReceivedDelta(existingGRN.PO_ID, existingGRN.Items, new List<GRNItemModel>());
+
+                    // If PO changed, ensure we apply additions to the correct PO
+                    ApplyPOReceivedDelta(newPOId, new List<GRNItemModel>(), newItems);
+
+                    // Update existingGRN with new items and PO
+                    existingGRN.Items = newItems;
+                    existingGRN.PO_ID = newPOId;
+                }
+
+                existingGRN.Total_Received_Qty = existingGRN.Items.Sum(x => x.Received_Qty);
+                existingGRN.Total_Damaged_Qty = existingGRN.Items.Sum(x => x.Damaged_Qty);
+                existingGRN.Total_Amount = existingGRN.Items.Sum(x => x.Line_Total);
+
+                return Json(new { success = true, message = "Inventory updated successfully" });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = "Error: " + ex.Message });
+            }
+        }
+
+        // Add Supplier items API (basic in-memory storage for now)
+        [HttpPost]
+        public JsonResult GetSupplierItems(int supplierId)
+        {
+            if (!_supplierItemsStore.ContainsKey(supplierId))
+                _supplierItemsStore[supplierId] = new List<SupplierItemModel>();
+
+            return Json(new { success = true, data = _supplierItemsStore[supplierId] });
+        }
+
+        [HttpPost]
+        public JsonResult SaveSupplierItem()
+        {
+            try
+            {
+                string json = new StreamReader(Request.InputStream).ReadToEnd();
+                var model = JsonConvert.DeserializeObject<SupplierItemModel>(json);
+                if (model == null) return Json(new { success = false, message = "Invalid data" });
+
+                if (!_supplierItemsStore.ContainsKey(model.Supplier_ID))
+                    _supplierItemsStore[model.Supplier_ID] = new List<SupplierItemModel>();
+
+                if (model.Supplier_Item_ID == 0)
+                {
+                    model.Supplier_Item_ID = _supplierItemsStore.SelectMany(kv => kv.Value).Select(x => x.Supplier_Item_ID).DefaultIfEmpty(0).Max() + 1;
+                    model.Product_ID = model.Supplier_Item_ID; // simple mapping
+                    _supplierItemsStore[model.Supplier_ID].Add(model);
+                }
+                else
+                {
+                    var list = _supplierItemsStore[model.Supplier_ID];
+                    var existing = list.FirstOrDefault(x => x.Supplier_Item_ID == model.Supplier_Item_ID);
+                    if (existing != null)
+                    {
+                        existing.Product_Code = model.Product_Code;
+                        existing.Product_Name = model.Product_Name;
+                        existing.Unit_Of_Measure = model.Unit_Of_Measure;
+                        existing.Default_Price = model.Default_Price;
+                    }
+                }
+
+                return Json(new { success = true });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message });
+            }
+        }
+
+        [HttpPost]
+        public JsonResult DeleteSupplierItem(int id)
+        {
+            foreach (var kv in _supplierItemsStore)
+            {
+                var itm = kv.Value.FirstOrDefault(x => x.Supplier_Item_ID == id);
+                if (itm != null)
+                {
+                    kv.Value.Remove(itm);
+                    return Json(new { success = true });
+                }
+            }
+            return Json(new { success = false, message = "Not found" });
+        }
+
+        // Add endpoints for PO: SavePO, POList, GetPOList
+        [HttpPost]
+        public JsonResult SavePO()
+        {
+            try
+            {
+                string json = new StreamReader(Request.InputStream).ReadToEnd();
+                var jobj = JObject.Parse(json);
+
+                var poId = (int?)(jobj["PO_ID"]) ?? 0;
+                var poNo = (string)jobj["PO_No"] ?? string.Empty;
+                DateTime poDate = DateTime.Now;
+                DateTime.TryParse((string)jobj["PO_Date"], out poDate);
+                var supplierId = (int?)(jobj["Supplier_ID"]) ?? 0;
+                var currency = (string)jobj["Currency"] ?? "LKR";
+                var remarks = (string)jobj["Remarks"] ?? string.Empty;
+
+                var itemsToken = jobj["Items"];
+                var items = new List<InMemoryPOItem>();
+                if (itemsToken != null && itemsToken.Type == JTokenType.Array)
+                {
+                    items = JsonConvert.DeserializeObject<List<InMemoryPOItem>>(itemsToken.ToString());
+                }
+
+                if (poId == 0)
+                {
+                    var newId = _poStore.Any() ? _poStore.Max(x => x.PO_ID) + 1 : 1;
+                    var newPo = new InMemoryPO
+                    {
+                        PO_ID = newId,
+                        PO_No = string.IsNullOrWhiteSpace(poNo) ? "PO-" + DateTime.Now.ToString("yyyyMMddHHmmss") : poNo,
+                        PO_Date = poDate,
+                        Supplier_ID = supplierId,
+                        Currency = currency,
+                        Remarks = remarks,
+                        Items = items
+                    };
+                    _poStore.Add(newPo);
+                    return Json(new { success = true, poId = newId, poNo = newPo.PO_No });
+                }
+                else
+                {
+                    var existing = _poStore.FirstOrDefault(x => x.PO_ID == poId);
+                    if (existing == null) return Json(new { success = false, message = "PO not found" });
+                    existing.PO_No = string.IsNullOrWhiteSpace(poNo) ? existing.PO_No : poNo;
+                    existing.PO_Date = poDate;
+                    existing.Supplier_ID = supplierId;
+                    existing.Currency = currency;
+                    existing.Remarks = remarks;
+                    existing.Items = items;
+                    return Json(new { success = true, poId = existing.PO_ID, poNo = existing.PO_No });
+                }
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message });
+            }
+        }
+
+        // Change POList JSON endpoint name to GetPOList to avoid overload collision
+        [HttpPost]
+        public JsonResult GetPOList()
+        {
+            var list = _poStore.Where(x => !x.Is_Deleted).Select(x => new
+            {
+                poId = x.PO_ID,
+                poNo = x.PO_No,
+                poDate = x.PO_Date.ToString("dd/MM/yyyy"),
+                supplierId = x.Supplier_ID,
+                supplierName = GetHardcodedSuppliers().FirstOrDefault(s => s.Supplier_ID == x.Supplier_ID)?.Supplier_Name ?? "",
+                currency = x.Currency,
+                totalAmount = x.Items.Sum(i => i.Ordered_Qty * i.Price_Per_Unit)
+            }).ToList();
+
+            return Json(new { success = true, data = list });
+        }
+
+        [HttpPost]
+        public JsonResult DeletePO(int id)
+        {
+            var po = _poStore.FirstOrDefault(x => x.PO_ID == id);
+            if (po == null) return Json(new { success = false, message = "PO not found" });
+            po.Is_Deleted = true;
+            return Json(new { success = true });
+        }
+
+        [HttpPost]
+        public JsonResult GetPOById(int id)
+        {
+            var po = _poStore.FirstOrDefault(x => x.PO_ID == id && !x.Is_Deleted);
+            if (po == null) return Json(new { success = false, message = "PO not found" });
+            return Json(new { success = true, data = po });
+        }
+        // Helper to apply delta: subtract oldItems and add newItems to _poReceivedItems for poId
+        private void ApplyPOReceivedDelta(int poId, List<GRNItemModel> oldItems, List<GRNItemModel> newItems)
+        {
+            if (!_poReceivedItems.ContainsKey(poId))
+            {
+                _poReceivedItems[poId] = new List<POReceivedItem>();
+            }
+
+            var existingList = _poReceivedItems[poId];
+
+            var productIds = new HashSet<int>();
+            if (oldItems != null) foreach (var it in oldItems) productIds.Add(it.Product_ID);
+            if (newItems != null) foreach (var it in newItems) productIds.Add(it.Product_ID);
+
+            foreach (var pid in productIds)
+            {
+                var existing = existingList.FirstOrDefault(x => x.Product_ID == pid);
+                var oldRec = oldItems?.Where(x => x.Product_ID == pid).Sum(x => x.Received_Qty) ?? 0m;
+                var oldDam = oldItems?.Where(x => x.Product_ID == pid).Sum(x => x.Damaged_Qty) ?? 0m;
+                var newRec = newItems?.Where(x => x.Product_ID == pid).Sum(x => x.Received_Qty) ?? 0m;
+                var newDam = newItems?.Where(x => x.Product_ID == pid).Sum(x => x.Damaged_Qty) ?? 0m;
+
+                if (existing == null)
+                {
+                    // only add if net new > 0
+                    var totalNew = newRec + newDam - oldRec - oldDam;
+                    if (totalNew > 0)
+                    {
+                        existingList.Add(new POReceivedItem
+                        {
+                            Product_ID = pid,
+                            Product_Name = newItems?.FirstOrDefault(x => x.Product_ID == pid)?.Product_Name ?? string.Empty,
+                            Unit_Of_Measure = newItems?.FirstOrDefault(x => x.Product_ID == pid)?.Unit_Of_Measure ?? string.Empty,
+                            Ordered_Qty = 0,
+                            Received_Qty = Math.Max(0, newRec + newDam - oldRec - oldDam),
+                            Damaged_Qty = Math.Max(0, newDam - oldDam),
+                            Price_Per_Unit = newItems?.FirstOrDefault(x => x.Product_ID == pid)?.Price_Per_Unit ?? 0,
+                            Line_Total = newItems?.FirstOrDefault(x => x.Product_ID == pid)?.Line_Total ?? 0,
+                            Comments = string.Empty
+                        });
+                    }
+                }
+                else
+                {
+                    // adjust existing values
+                    existing.Received_Qty = Math.Max(0, existing.Received_Qty - oldRec + newRec);
+                    existing.Damaged_Qty = Math.Max(0, existing.Damaged_Qty - oldDam + newDam);
+                    existing.Line_Total = Math.Max(0,
+                        existing.Line_Total - (oldRec + oldDam) * existing.Price_Per_Unit +
+                        (newRec + newDam) * (existing.Price_Per_Unit == 0
+                            ? (newItems?.FirstOrDefault(x => x.Product_ID == pid)?.Price_Per_Unit ?? 0)
+                            : existing.Price_Per_Unit));
+                }
+            }
+        }
+
+        private decimal ReadDecimal(JToken token, params string[] names)
+        {
+            foreach (var n in names)
+            {
+                var t = token[n];
+                if (t != null && (t.Type == JTokenType.Float || t.Type == JTokenType.Integer || t.Type == JTokenType.String))
+                {
+                    decimal val;
+                    if (decimal.TryParse(t.ToString(), out val))
+                        return val;
+                }
+            }
+            return 0;
+        }
+
+        // AJAX: Delete GRN (Soft Delete)
+        [HttpPost]
+        public JsonResult DeleteGRN(int id)
+        {
+            try
+            {
+                var grn = _grnList.FirstOrDefault(x => x.GRN_ID == id);
+                if (grn == null)
+                {
+                    return Json(new { success = false, message = "GRN not found" });
+                }
+
+                // SOFT DELETE
+                grn.Is_Deleted = true;
+
+                return Json(new { success = true, message = "Inventory soft-deleted successfully" });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = "Error: " + ex.Message });
+            }
+        }
+
+        #region Helper Methods
+
+        private List<SupplierModel> GetHardcodedSuppliers()
+        {
+            return new List<SupplierModel>
+            {
+                new SupplierModel { Supplier_ID = 1, Supplier_Name = "ABC Suppliers Ltd" },
+                new SupplierModel { Supplier_ID = 2, Supplier_Name = "XYZ Trading Co" },
+                new SupplierModel { Supplier_ID = 3, Supplier_Name = "Global Import Export" },
+                new SupplierModel { Supplier_ID = 4, Supplier_Name = "Best Wholesale Pvt Ltd" },
+                new SupplierModel { Supplier_ID = 5, Supplier_Name = "Quality Traders" }
+            };
+        }
+
+        private List<POModel> GetHardcodedPOs()
+        {
+            return new List<POModel>
+            {
+                // ABC Suppliers Ltd (ID: 1) - 5 POs
+                new POModel { PO_ID = 1, PO_No = "PO-2024-001", Supplier_ID = 1, Currency = "LKR", PO_Date = DateTime.Now.AddDays(-10) },
+                new POModel { PO_ID = 2, PO_No = "PO-2024-002", Supplier_ID = 1, Currency = "USD", PO_Date = DateTime.Now.AddDays(-8) },
+                new POModel { PO_ID = 3, PO_No = "PO-2024-003", Supplier_ID = 1, Currency = "LKR", PO_Date = DateTime.Now.AddDays(-5) },
+                new POModel { PO_ID = 11, PO_No = "PO-2024-011", Supplier_ID = 1, Currency = "EUR", PO_Date = DateTime.Now.AddDays(-3) },
+                new POModel { PO_ID = 12, PO_No = "PO-2024-012", Supplier_ID = 1, Currency = "LKR", PO_Date = DateTime.Now.AddDays(-1) },
+
+                // XYZ Trading Co (ID: 2) - 4 POs
+                new POModel { PO_ID = 4, PO_No = "PO-2024-004", Supplier_ID = 2, Currency = "EUR", PO_Date = DateTime.Now.AddDays(-7) },
+                new POModel { PO_ID = 5, PO_No = "PO-2024-005", Supplier_ID = 2, Currency = "LKR", PO_Date = DateTime.Now.AddDays(-4) },
+                new POModel { PO_ID = 13, PO_No = "PO-2024-013", Supplier_ID = 2, Currency = "USD", PO_Date = DateTime.Now.AddDays(-2) },
+                new POModel { PO_ID = 14, PO_No = "PO-2024-014", Supplier_ID = 2, Currency = "LKR", PO_Date = DateTime.Now.AddDays(-1) },
+
+                // Global Import Export (ID: 3) - 3 POs
+                new POModel { PO_ID = 6, PO_No = "PO-2024-006", Supplier_ID = 3, Currency = "USD", PO_Date = DateTime.Now.AddDays(-6) },
+                new POModel { PO_ID = 7, PO_No = "PO-2024-007", Supplier_ID = 3, Currency = "LKR", PO_Date = DateTime.Now.AddDays(-2) },
+                new POModel { PO_ID = 15, PO_No = "PO-2024-015", Supplier_ID = 3, Currency = "EUR", PO_Date = DateTime.Now.AddDays(-1) },
+
+                // Best Wholesale (ID: 4) - 3 POs
+                new POModel { PO_ID = 8, PO_No = "PO-2024-008", Supplier_ID = 4, Currency = "LKR", PO_Date = DateTime.Now.AddDays(-9) },
+                new POModel { PO_ID = 9, PO_No = "PO-2024-009", Supplier_ID = 4, Currency = "USD", PO_Date = DateTime.Now.AddDays(-3) },
+                new POModel { PO_ID = 16, PO_No = "PO-2024-016", Supplier_ID = 4, Currency = "LKR", PO_Date = DateTime.Now.AddDays(-1) },
+
+                // Quality Traders (ID: 5) - 2 POs
+                new POModel { PO_ID = 10, PO_No = "PO-2024-010", Supplier_ID = 5, Currency = "LKR", PO_Date = DateTime.Now.AddDays(-1) },
+                new POModel { PO_ID = 17, PO_No = "PO-2024-017", Supplier_ID = 5, Currency = "USD", PO_Date = DateTime.Now.AddDays(-1) }
+            };
+        }
+
+        private List<POItemModel> GetPOItemsWithPending(int poId)
+        {
+            // If PO exists in in-memory store, use it
+            var po = _poStore.FirstOrDefault(x => x.PO_ID == poId && !x.Is_Deleted);
+            if (po != null)
+            {
+                var list = new List<POItemModel>();
+                foreach (var it in po.Items)
+                {
+                    var received = GetTotalReceived(poId, it.Product_ID);
+                    list.Add(new POItemModel
+                    {
+                        Product_ID = it.Product_ID,
+                        Product_Code = "",
+                        Product_Name = it.Product_Name,
+                        Unit_Of_Measure = it.Unit_Of_Measure,
+                        Ordered_Qty = it.Ordered_Qty,
+                        Received_Qty = received,
+                        Pending_Qty = it.Ordered_Qty - received
+                    });
+                }
+                return list;
+            }
+
+            // Fallback to legacy hardcoded items
+            var items = new List<POItemModel>();
+
+            switch (poId)
+            {
+                case 1:
+                    items.Add(new POItemModel { Product_ID = 1, Product_Code = "P001", Product_Name = "Rice - Basmati", Unit_Of_Measure = "kg", Ordered_Qty = 1000, Received_Qty = GetTotalReceived(poId, 1), Pending_Qty = 1000 - GetTotalReceived(poId, 1) });
+                    items.Add(new POItemModel { Product_ID = 5, Product_Code = "P005", Product_Name = "Salt - Table", Unit_Of_Measure = "kg", Ordered_Qty = 100, Received_Qty = GetTotalReceived(poId, 5), Pending_Qty = 100 - GetTotalReceived(poId, 5) });
+                    break;
+                case 2:
+                    items.Add(new POItemModel { Product_ID = 2, Product_Code = "P002", Product_Name = "Sugar - White", Unit_Of_Measure = "kg", Ordered_Qty = 500, Received_Qty = GetTotalReceived(poId, 2), Pending_Qty = 500 - GetTotalReceived(poId, 2) });
+                    break;
+                case 3:
+                    items.Add(new POItemModel { Product_ID = 3, Product_Code = "P003", Product_Name = "Cooking Oil", Unit_Of_Measure = "liters", Ordered_Qty = 200, Received_Qty = GetTotalReceived(poId, 3), Pending_Qty = 200 - GetTotalReceived(poId, 3) });
+                    break;
+                case 4:
+                    items.Add(new POItemModel { Product_ID = 4, Product_Code = "P004", Product_Name = "Flour - All Purpose", Unit_Of_Measure = "kg", Ordered_Qty = 750, Received_Qty = GetTotalReceived(poId, 4), Pending_Qty = 750 - GetTotalReceived(poId, 4) });
+                    break;
+                case 5:
+                    items.Add(new POItemModel { Product_ID = 6, Product_Code = "P006", Product_Name = "Pens - Blue", Unit_Of_Measure = "pcs", Ordered_Qty = 50, Received_Qty = GetTotalReceived(poId, 6), Pending_Qty = 50 - GetTotalReceived(poId, 6) });
+                    break;
+                default:
+                    items.Add(new POItemModel { Product_ID = 1, Product_Code = "P001", Product_Name = "Rice - Basmati", Unit_Of_Measure = "kg", Ordered_Qty = 500, Received_Qty = GetTotalReceived(poId, 1), Pending_Qty = 500 - GetTotalReceived(poId, 1) });
+                    break;
+            }
+
+            return items;
+        }
+
+        // Returns total received for a product under a PO (good received + damaged)
+        private decimal GetTotalReceived(int poId, int productId)
+        {
+            if (!_poReceivedItems.ContainsKey(poId))
+                return 0;
+
+            var item = _poReceivedItems[poId].FirstOrDefault(x => x.Product_ID == productId);
+            if (item == null) return 0;
+            return (item.Received_Qty + item.Damaged_Qty);
+        }
+
+        private void UpdatePOReceivedQuantities(int poId, List<GRNItemModel> items)
+        {
+            if (!_poReceivedItems.ContainsKey(poId))
+            {
+                _poReceivedItems[poId] = new List<POReceivedItem>();
+            }
+
+            foreach (var item in items)
+            {
+                var existing = _poReceivedItems[poId].FirstOrDefault(x => x.Product_ID == item.Product_ID);
+
+                if (existing != null)
+                {
+                    // Add separately
+                    existing.Received_Qty += item.Received_Qty;
+                    existing.Damaged_Qty += item.Damaged_Qty;
+                    existing.Line_Total += item.Line_Total;
+                }
+            }
+        }
+
+        // Ensure initial GRN list exists
+        private List<GRNModel> GetInitialGRNList()
+        {
+            return new List<GRNModel>();
+        }
+
+        // Return received items for a PO (good + damaged stored per product)
+        private List<POReceivedItem> GetReceivedItemsForPO(int poId)
+        {
+            if (_poReceivedItems == null || !_poReceivedItems.ContainsKey(poId))
+                return new List<POReceivedItem>();
+
+            return _poReceivedItems[poId];
+        }
+
+        // Determine whether a PO is completed (for every item totalReceived >= orderedQty)
+        private bool IsPOCompleted(int poId)
+        {
+            var poItems = GetPOItemsWithPending(poId);
+            foreach (var p in poItems)
+            {
+                var totalReceived = GetTotalReceived(poId, p.Product_ID);
+                if (totalReceived < p.Ordered_Qty)
+                    return false;
+            }
+            return true;
+        }
+
+        #endregion
+    }
+
+    // POReceivedItem model used for tracking aggregated received quantities per PO
+    public class POReceivedItem
+    {
+        public int Product_ID { get; set; }
+        public string Product_Name { get; set; }
+        public string Unit_Of_Measure { get; set; }
+        public decimal Ordered_Qty { get; set; }
+        public decimal Received_Qty { get; set; }
+        public decimal Damaged_Qty { get; set; }
+        public decimal Price_Per_Unit { get; set; }
+        public decimal Line_Total { get; set; }
+        public string Comments { get; set; }
+    }
+}

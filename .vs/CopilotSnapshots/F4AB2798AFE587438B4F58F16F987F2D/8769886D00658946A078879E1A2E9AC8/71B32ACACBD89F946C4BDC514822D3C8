@@ -1,0 +1,257 @@
+﻿// ========================================
+// GRN LIST PAGE - Complete JavaScript
+// With Pagination [1][2][3][4][5] and Print
+// ========================================
+
+var currentPage = 1;
+var pageSize = 10;
+var totalPages = 1;
+var selectedGrnId = null;
+
+$(document).ready(function () {
+    loadInventoryList();
+
+    // Double-click row to edit
+    $(document).on('dblclick', '#tblInventoryList tbody tr', function () {
+        var grnId = $(this).data('grnid');
+        if (grnId) {
+            window.location.href = '/Inventory/GRNCreate?id=' + grnId;
+        }
+    });
+
+    // Single click to select row
+    $(document).on('click', '#tblInventoryList tbody tr', function () {
+        $('#tblInventoryList tbody tr').removeClass('selected');
+        $(this).addClass('selected');
+        selectedGrnId = $(this).data('grnid');
+    });
+
+    // Print icon click
+    $(document).on('click', '.print-icon', function (e) {
+        e.stopPropagation();
+        var grnId = $(this).closest('tr').data('grnid');
+        if (grnId) {
+            window.location.href = '/Inventory/GRNPrint/' + grnId;
+        }
+    });
+});
+
+// Load inventory list
+function loadInventoryList() {
+    var fromDate = $('#txtFromDate').val();
+    var toDate = $('#txtToDate').val();
+    var supplierId = $('#ddlFilterSupplier').val();
+
+    var filterData = {
+        From_Date: fromDate ? fromDate : null,
+        To_Date: toDate ? toDate : null,
+        Supplier_ID: supplierId ? supplierId : null,
+        PageNumber: currentPage,
+        PageSize: pageSize
+    };
+
+    $.ajax({
+        url: '/Inventory/GetGRNList',
+        type: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify(filterData),
+        beforeSend: function () {
+            showLoading();
+        },
+        success: function (response) {
+            hideLoading();
+
+            if (response.success) {
+                populateTable(response.data);
+                totalPages = response.totalPages || 1;
+                updatePagination();
+            } else {
+                Swal.fire('Error', 'Failed to load inventory list', 'error');
+            }
+        },
+        error: function () {
+            hideLoading();
+            Swal.fire('Error', 'Failed to load inventory list', 'error');
+        }
+    });
+}
+
+// Populate table with data
+function populateTable(data) {
+    var tbody = $('#tblInventoryList tbody');
+    tbody.empty();
+
+    if (data.length === 0) {
+        tbody.append('<tr><td colspan="7" style="text-align: center; padding: 30px; color: #999;">No records found</td></tr>');
+        return;
+    }
+
+    $.each(data, function (i, item) {
+        var statusClass = item.status === 'Completed' ? 'status-completed' : 'status-pending';
+        var statusText = item.status;
+
+        var row = '<tr data-grnid="' + item.grnId + '">' +
+            '<td>' + item.grnNo + '</td>' +
+            '<td>' + (item.poNo || '') + '</td>' +
+            '<td>' + item.grnDate + '</td>' +
+            '<td>' + item.supplierName + '</td>' +
+            '<td style="text-align: right;">' + formatCurrency(item.totalAmount, item.currency) + '</td>' +
+            '<td style="text-align: center;"><span class="status-badge ' + statusClass + '">' + statusText + '</span></td>' +
+            '<td style="text-align: center;">' +
+            '<i class="fas fa-print print-icon" title="Print" style="cursor: pointer; color: #3498db; font-size: 18px;"></i>' +
+            '</td>' +
+            '</tr>';
+
+        tbody.append(row);
+    });
+}
+
+// Format currency
+function formatCurrency(amount, currency) {
+    return (currency || 'LKR') + ' ' + parseFloat(amount).toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,');
+}
+
+// Search inventory
+function searchInventory() {
+    var fromDate = $('#txtFromDate').val();
+    var toDate = $('#txtToDate').val();
+
+    // Validate date range
+    if (fromDate && toDate) {
+        if (new Date(fromDate) > new Date(toDate)) {
+            Swal.fire('Invalid Date Range', 'From Date cannot be greater than To Date', 'warning');
+            return;
+        }
+    }
+
+    currentPage = 1;
+    loadInventoryList();
+}
+
+// Clear filter
+function clearFilter() {
+    $('#txtFromDate').val('');
+    $('#txtToDate').val('');
+    $('#ddlFilterSupplier').val('');
+    currentPage = 1;
+    selectedGrnId = null;
+    loadInventoryList();
+}
+
+// Create new GRN
+function createNew() {
+    window.location.href = '/Inventory/GRNCreate';
+}
+
+// Print selected
+function printSelected() {
+    if (!selectedGrnId) {
+        Swal.fire('No Selection', 'Please select a GRN to print', 'info');
+        return;
+    }
+
+    window.location.href = '/Inventory/GRNPrint/' + selectedGrnId;
+}
+
+// ========================================
+// PAGINATION FUNCTIONS - [Prev] [1][2][3][4][5] ... [Next]
+// ========================================
+
+function updatePagination() {
+    var paginationHtml = '';
+
+    // Previous button
+    if (currentPage > 1) {
+        paginationHtml += '<button onclick="previousPage()"><i class="fas fa-chevron-left"></i> Prev</button>';
+    } else {
+        paginationHtml += '<button disabled><i class="fas fa-chevron-left"></i> Prev</button>';
+    }
+
+    // Page numbers
+    var startPage = 1;
+    var endPage = totalPages;
+
+    // If more than 5 pages, show sliding window
+    if (totalPages > 5) {
+        if (currentPage <= 3) {
+            // Show first 5 pages
+            startPage = 1;
+            endPage = 5;
+        } else if (currentPage >= totalPages - 2) {
+            // Show last 5 pages
+            startPage = totalPages - 4;
+            endPage = totalPages;
+        } else {
+            // Show current page in middle
+            startPage = currentPage - 2;
+            endPage = currentPage + 2;
+        }
+    }
+
+    // First page button
+    if (startPage > 1) {
+        paginationHtml += '<button onclick="goToPage(1)">1</button>';
+        if (startPage > 2) {
+            paginationHtml += '<span style="padding: 0 5px;">...</span>';
+        }
+    }
+
+    // Page number buttons
+    for (var i = startPage; i <= endPage; i++) {
+        if (i === currentPage) {
+            paginationHtml += '<button class="active">' + i + '</button>';
+        } else {
+            paginationHtml += '<button onclick="goToPage(' + i + ')">' + i + '</button>';
+        }
+    }
+
+    // Last page button
+    if (endPage < totalPages) {
+        if (endPage < totalPages - 1) {
+            paginationHtml += '<span style="padding: 0 5px;">...</span>';
+        }
+        paginationHtml += '<button onclick="goToPage(' + totalPages + ')">' + totalPages + '</button>';
+    }
+
+    // Next button
+    if (currentPage < totalPages) {
+        paginationHtml += '<button onclick="nextPage()">Next <i class="fas fa-chevron-right"></i></button>';
+    } else {
+        paginationHtml += '<button disabled>Next <i class="fas fa-chevron-right"></i></button>';
+    }
+
+    $('#paginationControls').html(paginationHtml);
+    $('#pageInfo').text('Page ' + currentPage + ' of ' + totalPages);
+}
+
+function goToPage(page) {
+    if (page >= 1 && page <= totalPages && page !== currentPage) {
+        currentPage = page;
+        loadInventoryList();
+    }
+}
+
+function previousPage() {
+    if (currentPage > 1) {
+        currentPage--;
+        loadInventoryList();
+    }
+}
+
+function nextPage() {
+    if (currentPage < totalPages) {
+        currentPage++;
+        loadInventoryList();
+    }
+}
+
+// Loading indicator
+function showLoading() {
+    var tbody = $('#tblInventoryList tbody');
+    tbody.empty();
+    tbody.append('<tr><td colspan="7" style="text-align: center; padding: 30px;"><i class="fas fa-spinner fa-spin" style="font-size: 24px; color: #3498db;"></i><br/>Loading...</td></tr>');
+}
+
+function hideLoading() {
+    // Loading will be replaced by actual data
+}
