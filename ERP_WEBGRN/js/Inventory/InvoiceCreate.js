@@ -124,13 +124,14 @@ function initEvents() {
 // Helpers
 // ---------------------------
 
+// change formatAmount to keep comma thousands separator
 function formatAmount(val) {
     var num = parseFloat(val) || 0;
-    // thousands separated with spaces, 2 decimals
+    // thousands separated with commas, 2 decimals
     return num.toLocaleString('en-US', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
-    }).replace(/,/g, ' ');
+    });
 }
 
 function disableInvoiceEditing() {
@@ -317,6 +318,36 @@ function loadProductByCode() {
         data: { code: code },
         success: function (res) {
             if (!res.success || !res.data) {
+                // fallback: try product lookup by keyword (may match code)
+                var searchUrl = $('#urlSearchProducts').val();
+                if (searchUrl) {
+                    $.ajax({
+                        url: searchUrl,
+                        type: 'POST',
+                        data: { keyword: code },
+                        success: function (sres) {
+                            if (sres && sres.success && sres.data && sres.data.length > 0) {
+                                var p = sres.data[0];
+                                $('#txtProductCode').val(p.productCode);
+                                $('#txtProductName').val(p.productName);
+                                $('#txtUnit').val(p.unitOfMeasure);
+                                $('#txtAvailableStock').val(p.availableStock || 0);
+                                $('#txtUnitPrice').val(p.unitPrice || 0);
+                                $('#valProduct').hide();
+                                return;
+                            }
+
+                            Swal.fire('Error', 'Invalid product code or product not found', 'error');
+                            clearProductDetails();
+                        },
+                        error: function () {
+                            Swal.fire('Error', 'Invalid product code or product not found', 'error');
+                            clearProductDetails();
+                        }
+                    });
+                    return;
+                }
+
                 Swal.fire('Error', 'Invalid product code or product not found', 'error');
                 clearProductDetails();
                 return;

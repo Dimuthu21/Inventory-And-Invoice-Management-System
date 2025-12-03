@@ -837,6 +837,20 @@ function finishInventory() {
     });
 }
 
+function buildGrnPayload() {
+    return {
+        GRN_ID: parseInt($('#hdnGRNId').val()) || 0,
+        GRN_No: $('#txtGRNNo').val(),
+        GRN_Date: $('#txtDate').val(),
+        Supplier_ID: parseInt($('#ddlSupplier').val()) || 0,
+        PO_ID: parseInt($('#ddlPONo').val()) || 0,
+        Currency: $('#txtCurrency').val(),
+        Remarks: $('#txtRemarks').val(),
+        Status: 'Pending',
+        Items: mapItemsForServer(itemsArray)
+    };
+}
+
 
 // FINISH GRN click handler shows single confirmation
 $(document).off('click', '#btnFinish');

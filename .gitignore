@@ -1,0 +1,19 @@
+# Ignore Visual Studio cache
+.vs/
+*.user
+*.suo
+
+# Build output folders
+bin/
+obj/
+**/bin/
+**/obj/
+
+# Copilot snapshot/cache
+.vs/CopilotSnapshots/
+.vs/*/CopilotIndices/
+
+# Other
+*.log
+*.cache
+*.tmp

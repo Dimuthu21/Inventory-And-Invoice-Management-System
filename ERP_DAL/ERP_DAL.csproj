@@ -85,5 +85,28 @@
   <ItemGroup>
     <None Include="packages.config" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="Models\Inventory\Database\DatabaseSchema.sql" />
+    <Content Include="Scripts\Database\DatabaseSchema.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.GRN_Delete.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.GRN_GetById.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.GRN_GetList.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.GRN_Save.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.PO_Delete.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.PO_GetById.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.PO_GetList.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.PO_Save.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.Sp_GRN_Finish.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.Sp_Invoice_Delete.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.Sp_Invoice_GetById.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.Sp_Invoice_GetList.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.Sp_Invoice_GetProductByCode.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.Sp_Invoice_ProductLookup.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.Sp_Invoice_Save.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.SupplierItem_GetBySupplier.StoredProcedure.sql" />
+    <Content Include="Scripts\StoredProcedures\dbo.SupplierItem_Save.StoredProcedure.sql" />
+    <Content Include="Scripts\Triggers\dbo.TR_Inventory_On_GRN_Status.Trigger.sql" />
+  </ItemGroup>
+  <ItemGroup />
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>
